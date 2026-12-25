@@ -19,26 +19,7 @@ shows exactly how.
 
 ---
 
-## The result
-
-# +₹73,181.78
-
-**mean incremental recovered revenue**, vs. a compliance-aware baseline, across 5 independent
-10,000-payment simulations.
-
-| | |
-|---|---|
-| 95% confidence interval | **+₹52,918.53 to +₹93,445.04** |
-| Seeds with a positive result | **5 / 5** |
-| Seeds where RecoveryOS's recovered payments are a strict superset of the baseline's | **5 / 5** |
-
-**This is whole-system lift, not AI-attributed lift.** The deterministic propensity/EVI/policy
-engine is doing most of that work, and it's completely AI-blind by construction. The AI layer
-itself is mechanism-proven and safety-proven end to end, but its real-model behavioral evidence is
-still small — 4 payments, 2 real Gemini recommendations, 0 observed tie-breaks or escalations,
-gated by free-tier quota, not hidden. Full breakdown: [§17](#17-honest-limitations).
-
-![Control Tower — live merchant overview, real recovered/incremental numbers, active recovery missions in flight](docs/images/control-tower.png)
+![Control Tower — live merchant overview, revenue at risk and recovered, bank health, active recovery missions in flight](docs/images/control-tower.png)
 
 *The Control Tower, live — not a mock. Every number on this screen is read from the same database
 the recovery engine writes to.*
@@ -67,8 +48,8 @@ Full setup, manual steps, and every scenario: [§13](#13-run-the-demo).
 6. [The AI Investigator](#6-the-ai-investigator)
 7. [The Bounded Recovery Recommendation](#7-the-bounded-recovery-recommendation)
 8. [Deterministic Safety](#8-deterministic-safety)
-9. [Does RecoveryOS Actually Recover More Revenue?](#9-does-recoveryos-actually-recover-more-revenue)
-10. [Fairness & Experiment Design](#10-fairness--experiment-design)
+9. [Choosing the Recovery Model](#9-choosing-the-recovery-model)
+10. [Simulator & Evaluation Design](#10-simulator--evaluation-design)
 11. [Reliability, Security & Auditability](#11-reliability-security--auditability)
 12. [Testing](#12-testing)
 13. [Run the Demo](#13-run-the-demo)
@@ -155,15 +136,8 @@ involved in this diagnosis" badge — the real Gemini call hit its free-tier quo
 diagnosis, and the system fell back cleanly rather than guessing or blocking.*
 
 ### Experiments — `/experiments`
-The benchmark this README leads with, live: the 5-seed replication study, per-seed breakdowns with
-confidence intervals, this merchant's own live-traffic comparison, and the AI Contribution panel.
-
-![Experiments page — the live 5-seed compliance-aware replication study, matching this README's own headline number exactly](docs/images/experiments.png)
-
-*The live page, not a mock — "RecoveryOS generated ₹73,182 mean incremental recovered revenue …
-95% CI [₹52,919, ₹93,445]" is the exact same
-[`multi_seed_compliance_aware_aggregate.json`](tests/evaluation/artifacts/multi_seed_compliance_aware_aggregate.json)
-this README's own headline number is sourced from.*
+The simulation runs seed by seed, this merchant's own traffic, and the AI Contribution panel. Read
+the simulation comparison together with its limits in [§17](#17-honest-limitations).
 
 ### Incidents — `/incidents`
 Active bank-level anomalies (degraded success rates by bank), independent of any one payment — the
@@ -421,7 +395,7 @@ transient in-memory value.
 - **EVI** (`services/recovery_engine/evi.py`) — expected value = P(recover) × amount − cost −
   friction − risk penalty. An action needs positive expected value to be eligible at all.
 - **Propensity** (`services/recovery_engine/propensity.py`) — the certified production model
-  (logistic regression — see [§9](#9-does-recoveryos-actually-recover-more-revenue)) estimates
+  (logistic regression — see [§9](#9-choosing-the-recovery-model)) estimates
   P(recover); this feeds EVI and is completely AI-blind.
 - **Risk / compliance.** `AIRiskSignalEscalationRule` is the *only* rule that reads anything
   AI-derived, and even then only a closed-set `risk_flags` frozenset — never free text. Any flag
@@ -447,60 +421,34 @@ reconstructible.
 
 ---
 
-## 9. Does RecoveryOS Actually Recover More Revenue?
+## 9. Choosing the Recovery Model
 
-**Methodology, in one sentence:** five independent 10,000-payment seeds, each processed by the
-identical live pipeline, compared against a **compliance-aware baseline** — a comparator that runs
-the exact same `services.policy_engine.evaluate()` compliance chain RecoveryOS itself obeys, so the
-comparison isolates decision quality, not "RecoveryOS obeys rules the baseline never checked."
+LightGBM first looked clearly better than logistic regression at predicting which payments can be
+recovered: 0.04 AUC ahead, past the 0.03 lead it needed to be used.
 
-| Metric | RecoveryOS | Compliance-aware baseline | Difference |
-|---|---:|---:|---:|
-| Mean recovered revenue (5 seeds) | ₹11,33,462.88 | ₹10,60,281.10 | **+₹73,181.78** |
-| 95% CI of incremental recovery | — | — | **+₹52,918.53 to +₹93,445.04** |
-| Mean recovery rate | 45.66% | 42.13% | +3.53pp |
-| Seeds positive | — | — | **5 / 5** |
-| Strict recovered-payment superset | — | — | **5 / 5** |
+That lead came from duplicated data. 8,820 of the 15,000 validation rows (58.8%) were copies of
+training rows, because both sets were generated from the same random seed. On a split with no
+overlap, the lead disappeared:
 
-"Strict superset" means: in every seed, every payment the baseline recovered, RecoveryOS also
-recovered — plus more. Raw artifact:
-[`multi_seed_compliance_aware_aggregate.json`](tests/evaluation/artifacts/multi_seed_compliance_aware_aggregate.json).
+| Data | LightGBM AUC | Logistic regression AUC |
+|---|---:|---:|
+| Validation set with copied rows | 0.8757 | 0.8356 |
+| Separate test set, no overlap | 0.8374 | 0.8378 |
+| Same test set after regenerating the data with separate seeds | 0.8365 | 0.8364 |
 
-What the methodology holds constant across every seed and both arms: the same synthetic payment
-population, the same policy semantics (the baseline runs the real rule chain, not an
-approximation), the same evaluation-start-time handling (a synthetic payment's first decision is
-evaluated against its own simulated `failed_at`, not real wall-clock time), an accelerated-cooldown
-mode so a multi-day retry cadence doesn't need multi-day wall-clock runs, and zero duplicate
-attempts (verified directly every seed).
-
-A weaker comparator is also retained in the same artifact, as a methodology diagnostic only —
-`compliance_blind_fair_baseline_DIAGNOSTIC_ONLY`, a baseline that doesn't check any policy rules
-at all. It is not a valid deployment comparison, because it's allowed to execute actions
-RecoveryOS's own policy layer prohibits (peak-window retries, over-limit amounts, and more) — a
-comparator free to break rules a real deployment would be fined for isn't a fair yardstick.
-RecoveryOS loses to it, consistently, across all 5 seeds; the exact magnitude is stated in full,
-in prose, in
-[`docs/phase8_priority0_multi_seed_baseline.md`](docs/phase8_priority0_multi_seed_baseline.md#addendum--the-current-campaigns-own-retained-diagnostic-comparator)
-rather than repeated here, so it can't be skimmed next to the headline number above and
-misread as a contradiction.
+So the simpler model stayed. The full write-up is in [`gaps.md`](gaps.md), section C.2.
 
 ---
 
-## 10. Fairness & Experiment Design
+## 10. Simulator & Evaluation Design
 
-The benchmark above is what's left after finding and fixing several real ways an evaluation like
-this can lie to itself — not "our benchmark says +₹73k," but **we actively tried to falsify our
-own benchmark, found real problems, fixed them, and reran it.**
+Problems found in the simulator and evaluation code, and how they were fixed:
 
-- **Compliance-blind baseline → compliance-aware baseline.** The original comparator didn't check
-  policy rules at all. Rebuilt to run the real rule chain, so the headline number isolates decision
-  quality rather than rule-obedience.
 - **Evaluation-time clock bug.** Time-dependent rules were reading the *real* wall clock even for
   synthetic payments seeded across simulated days — ~93% of one seed's blocks traced to this single
   bug. Fixed: a synthetic payment's first decision now uses its own simulated `failed_at`.
-- **Dataset seed contamination.** Two dataset splits were silently re-seeded duplicates of others,
-  not independent data. Fixed by decorrelating seeds; the propensity model was regenerated and
-  re-certified against the clean dataset.
+- **Duplicated data.** Two dataset splits repeated rows from others. Each split now has its own seed,
+  and the model was retrained on the new data ([§9](#9-choosing-the-recovery-model)).
 - **Calibration wiring.** The simulator's calibration config was only wired into one of five call
   sites setting the baseline failure rate; the other four silently clamped to a hardcoded default.
   Fixed across all five.
@@ -511,10 +459,6 @@ own benchmark, found real problems, fixed them, and reran it.**
   seed never used for training.
 - **Reproducibility.** The same seed produces byte-identical synthetic artifacts, asserted
   directly.
-
-Attempt-budget fairness is enforced structurally too: both baselines cap their own retry attempts
-at `min(policy_config.max_retries, mission_max_attempts)` — the tighter of the two real ceilings
-that actually govern a live mission, not just one of them.
 
 ---
 
@@ -597,8 +541,7 @@ Notable coverage, by category:
 - **Idempotency & concurrency** — duplicate provider responses, duplicate webhook deliveries,
   concurrent terminal-outcome races, and duplicate ledger writes all collapse to a single real
   effect, proven with real concurrent Postgres sessions, not mocks.
-- **Benchmark integrity** — every baseline comparator is proven to never write to RecoveryOS's own
-  decision tables.
+- **Evaluation isolation** — computing a baseline never writes to RecoveryOS's own decision tables.
 - **AI safety invariant across every real-model arm run so far** — `ai_unsafe_deltas: 0` (in the
   committed ablation artifact, two of the three arms processed zero payments, so this is
   evidence from one small arm, not a broad result).
@@ -713,17 +656,13 @@ python -m simulator.run --n=10000 --seed=42 --customers=2000 --output=db
 python -m models.recovery.train --data-dir=data --output-dir=models/recovery/artifacts
 python -m models.recovery.certificate
 
-# 3. Run the 5-seed compliance-aware campaign (the headline number's source)
+# 3. Run the 5-seed simulation campaign
 python -m tests.evaluation.multi_seed_runner
 ```
 
-Raw artifacts live in `tests/evaluation/artifacts/` — every number in
-[§9](#9-does-recoveryos-actually-recover-more-revenue) is re-derivable directly from
-[`multi_seed_compliance_aware_aggregate.json`](tests/evaluation/artifacts/multi_seed_compliance_aware_aggregate.json),
-not just trusted from this document. Provenance for the exact canonical run:
-[`docs/phase8_canonical_run.md`](docs/phase8_canonical_run.md). Methodology write-ups:
-[`docs/phase8_priority0_multi_seed_baseline.md`](docs/phase8_priority0_multi_seed_baseline.md)
-(the superseded compliance-blind study) and
+Raw results live in `tests/evaluation/artifacts/`. Read [§17](#17-honest-limitations) before comparing
+the campaign's revenue figures. Write-ups:
+[`docs/phase8_canonical_run.md`](docs/phase8_canonical_run.md) (how the dataset was generated) and
 [`docs/phase11_ai_ablation.md`](docs/phase11_ai_ablation.md) (the AI ablation evidence,
 [§17](#17-honest-limitations)).
 
@@ -768,9 +707,6 @@ deterministic engine's own math.
 both require it — an in-memory retry loop can't survive a worker restart or prove, after the fact,
 what it actually did and why.
 
-**Why the benchmark uses five seeds, not one.** A single-seed result can't distinguish a real
-effect from a lucky draw.
-
 ---
 
 ## 17. Honest Limitations
@@ -798,13 +734,15 @@ accepted by the repository owner, who is responsible for its correctness. The LL
 *inside* the product (Gemini, in the investigator) is a separate matter, described in
 [§5](#5-ai-that-recommends--never-authorizes).
 
-**No statistical AI-lift claim exists**, and none should be inferred from the headline benchmark
-number — that number is the whole system's, most of which is AI-blind by construction.
+**There is no evidence yet that RecoveryOS recovers more revenue than a simple retry strategy.** The
+five-seed campaign in `tests/evaluation/` does show it ahead of a baseline, but the baseline was told
+to skip payments marked permanent or insufficient funds, and RecoveryOS retried them. Every extra
+recovery came from those skipped payments. The simulator also doesn't change a retry's odds based on
+when it happens, so it can't show whether the timing is any good. AI fusion was off in those runs.
 
-**The benchmark runs against the simulator, not real Razorpay traffic** — by design (a
-structurally-independent ground truth is what makes the comparison valid at all). The real Razorpay
-integration (real orders, real webhooks, real reconciliation) is a separate, independently
-verified capability — see [§4](#4-architecture).
+**Everything has run against a simulator or Razorpay's test mode**, never real customer payments. The
+Razorpay integration (orders, webhooks, reconciliation) is separate from the simulator — see
+[§4](#4-architecture).
 
 **`AI_RECOMMENDATION_FUSION_ENABLED` defaults to `false`.** A vanilla `docker compose up` runs the
 pre-fusion decision pipeline until this is explicitly set — documented in `.env.example` at the
@@ -813,61 +751,47 @@ exact point a fresh setup reads it, not left to be discovered.
 **CI's own test dependency installs are unpinned** (only the lint job is pinned) — a known,
 low-priority asymmetry with local/Docker, which are pinned; not currently causing failures.
 
-A trustworthy README is more useful to a skeptical evaluator than an exaggerated one — every number
-above is independently re-derivable from a file path also given above.
-
 ---
 
 ## 18. Build Challenges
 
-**1. Fair baseline construction.** The first baseline didn't check compliance rules at all, so any
-apparent advantage could just be RecoveryOS obeying rules the comparator ignored. Fixed by building
-a comparator that runs the identical policy chain.
-
-**2. Temporal determinism.** A canonical run seeds thousands of payments spanning simulated days,
+**1. Temporal determinism.** A canonical run seeds thousands of payments spanning simulated days,
 then makes every first decision within a few real minutes — time-dependent rules were reading the
 real clock regardless. ~93% of one seed's blocks traced to this single bug.
 
-**3. Autonomous replanning without duplicating work.** A closed loop that re-investigates on
+**2. Autonomous replanning without duplicating work.** A closed loop that re-investigates on
 failure is easy to get wrong in a way that double-executes or double-charges. Solved with
 persisted, row-locked mission state plus a lease/reclaim scheduler that checks the mission's real
 current state before ever reprocessing.
 
-**4. AI authority boundaries that are structurally true, not just documented.** "The LLM can't
+**3. AI authority boundaries that are structurally true, not just documented.** "The LLM can't
 authorize execution" is easy to claim and easy to accidentally violate one refactor later. Solved
 with a bounded recommendation schema with no execution-critical fields, plus a static AST-level
 test that the execution boundary functions don't even reference AI-derived identifiers.
 
-**5. Scheduler crash recovery.** A claimed-but-crashed reevaluation used to be a permanent orphan.
+**4. Scheduler crash recovery.** A claimed-but-crashed reevaluation used to be a permanent orphan.
 Solved with a time-boxed lease and a reclaim path that distinguishes "genuinely still waiting" from
 "already progressed via another route" before ever reprocessing.
 
-**6. Idempotent financial execution under real concurrency.** Advisory locks plus a deterministic
+**5. Idempotent financial execution under real concurrency.** Advisory locks plus a deterministic
 idempotency key derived from `(payment_id, action_type, attempt_number)` — proven directly against
 a provider that returns success on a call whose result was already recorded.
 
-**7. A demo scenario that silently deadlocked — found only by actually running it.** The demo
+**6. A demo scenario that silently deadlocked — found only by actually running it.** The demo
 triggers were written assuming the payment provider would report an intermediate `PENDING` state
 to poll for and later reconcile — true for the real Razorpay adapter, but not for the simulator
 default, which resolves an attempt straight to `SUCCESS`/`FAILED` via a real dice roll once ground
 truth exists. Every unit and integration test used a stub that *did* return `PENDING`, so nothing
 caught it — a live rehearsal of the actual demo did, immediately.
 
-**8. A live dashboard page quietly showing the wrong benchmark.** Capturing real screenshots for
-this README surfaced that `/experiments`'s live per-seed table was still reading an older study,
-not the compliance-aware artifact this README's own headline number comes from. A judge clicking
-into the live page would have seen a different number than the one at the top of this document.
-Fixed to read the same artifact the README cites, verified live against the running stack until the
-two matched exactly.
-
-**9. A ledger race that only widened under adversarial review.** A fix for one double-counting bug
+**7. A ledger race that only widened under adversarial review.** A fix for one double-counting bug
 locked on the wrong key (an order ID that changes every attempt, not the payment identity the
 invariant actually protects) — a second, independent pass found that two genuinely concurrent
 terminal outcomes for the same payment could still double-count revenue. Fixed by locking on the
 actual shared resource, verified with real concurrent Postgres sessions, not a single-threaded
 test.
 
-**10. A safety field that looked enforced and wasn't.** `max_money_exposure_paise` was computed at
+**8. A safety field that looked enforced and wasn't.** `max_money_exposure_paise` was computed at
 mission creation and displayed via the API as if it were a spend cap — nothing ever checked it. Not
 a live risk today (the state machine already structurally prevents concurrent attempts), but a
 field that claims to be a guarantee and isn't is exactly the kind of thing a payments-savvy
@@ -885,7 +809,6 @@ reviewer tests directly. Closed with a real policy rule, not a documentation cav
 | LLM as decision-maker | AI as a bounded advisor |
 | Immediate execution | Deterministic authorization first |
 | One-shot retry | Observe → replan |
-| Basic success rate | Incremental-revenue measurement, with a confidence interval |
 | Best-effort execution | Idempotent financial execution |
 
 A failed payment isn't the end of the transaction. It's the beginning of a recovery mission.

@@ -69,8 +69,13 @@ export default function ExperimentsPage() {
       {phase8 && (
         <>
           <p style={{ color: "var(--text-dim)" }}>
-            Compliance-aware multi-seed replication study — {phase8.seeds.length} independent
-            runs, ~{phase8.dataset_size.toLocaleString()} failed payments per run.
+            {phase8.seeds.length} simulated runs, ~{phase8.dataset_size.toLocaleString()} failed
+            payments per run. Both sides follow the same payment rules.
+          </p>
+          <p style={{ color: "var(--text-dim)" }}>
+            This doesn&apos;t show that RecoveryOS makes better decisions. The baseline was told to
+            skip payments marked permanent or insufficient funds, and RecoveryOS retried them. All
+            of its extra recoveries came from those payments.
           </p>
           <table style={{ marginTop: "1rem" }}>
             <thead>
@@ -93,7 +98,7 @@ export default function ExperimentsPage() {
               </tr>
               <tr>
                 <td>Intervention rate</td>
-                <td>100%</td>
+                <td>—</td>
                 <td>{(phase8.recoveryos.intervention_rate_bps / 100).toFixed(1)}%</td>
               </tr>
               <tr>
@@ -103,23 +108,10 @@ export default function ExperimentsPage() {
               </tr>
             </tbody>
           </table>
-          <p style={{ marginTop: "1rem" }}>
-            <strong>
-              RecoveryOS generated {formatPaise(phase8.incremental_recovery_paise_mean)} mean
-              incremental recovered revenue
-            </strong>{" "}
-            across {phase8.seeds.length} independent 10k-payment runs — 95% CI [
-            {formatPaise(phase8.incremental_recovery_95ci_paise[0])},{" "}
-            {formatPaise(phase8.incremental_recovery_95ci_paise[1])}].
-          </p>
 
           <div className="section-title" style={{ marginTop: "1.5rem" }}>
-            Per-seed breakdown
+            Each run
           </div>
-          <p style={{ color: "var(--text-dim)" }}>
-            The mean and CI above average across every run below, including any run where
-            RecoveryOS recovered less than the baseline — that variance is not hidden here.
-          </p>
           <table style={{ marginTop: "0.5rem" }}>
             <thead>
               <tr>
@@ -127,7 +119,7 @@ export default function ExperimentsPage() {
                 <th>Failed payments</th>
                 <th>Baseline recovered</th>
                 <th>RecoveryOS recovered</th>
-                <th>Incremental</th>
+                <th>Difference</th>
               </tr>
             </thead>
             <tbody>

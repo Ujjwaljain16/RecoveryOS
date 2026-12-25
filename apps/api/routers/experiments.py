@@ -11,19 +11,16 @@ Two real, non-fabricated data sources, selected by `run_id`:
     traffic yet -- never a fabricated placeholder.
   - run_id == "phase8-baseline": serves the 5-seed compliance-aware
     multi-seed study (tests/evaluation/artifacts/
-    multi_seed_compliance_aware_aggregate.json) -- the SAME artifact
-    README.md's own headline number (+₹73,181.78 mean incremental) and
-    §10/§11 are sourced from. The run_id/route stays "phase8-baseline"
+    multi_seed_compliance_aware_aggregate.json). Its revenue difference is
+    not evidence of better decisions: the baseline skips payments marked
+    permanent or insufficient funds, RecoveryOS retries them, and every
+    extra recovery comes from those. The run_id/route stays "phase8-baseline"
     (apps/dashboard/app/experiments/page.tsx's existing fetch and this
     endpoint's own external contract, unchanged) even though the artifact
     it now reads is the newer, compliance-aware study, not the original
     study (multi_seed_results.json, superseded -- see
     docs/phase8_priority0_multi_seed_baseline.md for that earlier study).
-    Found live-screenshotting the dashboard for the README: this endpoint
-    was still silently serving the OLDER, explicitly-non-headline study,
-    which would have put a different number on the live page next to this
-    README's own claimed one. Read verbatim off disk either way -- never
-    regenerated or guessed at request time.
+    Read verbatim off disk -- never regenerated or guessed at request time.
 
 Any other run_id is a real 404, not a fabricated empty result.
 """
@@ -266,15 +263,12 @@ def _phase8_baseline_experiment() -> dict:
     SAME output contract this endpoint has always returned -- so
     apps/dashboard/app/experiments/page.tsx needs no changes. The
     aggregate's own precomputed mean/CI are used directly rather than
-    recomputed here, so this endpoint can never silently drift from
-    README.md's own headline numbers, which are sourced from that same
-    `aggregate` block.
+    recomputed here.
 
     "Compliance-aware baseline" per seed is `compliance_aware_fair_baseline`
     (same attempt budget AND same compliance rule chain as RecoveryOS
-    itself -- see README.md §10/§11 for why this, not
-    `single_attempt_baseline` or the DIAGNOSTIC_ONLY compliance-blind
-    field, is the real comparator).
+    itself). It still skips payments RecoveryOS retries -- see this
+    module's own docstring.
 
     "unnecessary_intervention_rate_bps": the OLD multi_seed_results.json
     artifact exposed a baseline-relative field

@@ -1,13 +1,11 @@
 # RecoveryOS — Phase 8 Evaluation Report
 
-> **Superseded — not the current headline number.** This report's own +₹42,491.88 (+4.5%)
-> figure below is from a single seed against the single-attempt baseline. The CURRENT headline
-> number is +₹73,181.78 mean incremental recovery (positive in all 5 seeds), computed against a
-> compliance-aware baseline (the real policy rule chain, not a weaker strawman) — see README §9
-> and [`tests/evaluation/artifacts/multi_seed_compliance_aware_aggregate.json`](artifacts/multi_seed_compliance_aware_aggregate.json).
-> Re-Audit finding: a reader who finds this file directly (not via README's own links, which
-> don't reference it) would otherwise cite the older, weaker number. Kept for its detailed
-> methodology/reproduction record below, not as the current result.
+> **Read this first.** The +₹42,491.88 below comes from one simulated run, and it doesn't show that
+> RecoveryOS makes better decisions. The baseline skipped 222 payments marked permanent or
+> insufficient funds, while RecoveryOS could retry them. RecoveryOS came out ₹61,390.75 ahead on those
+> payments and ₹18,898.87 behind on the 728 the baseline did try. The later five-run campaign has the
+> same problem: every extra recovery came from payments its baseline skipped. This report is kept as a
+> record of how the run was done.
 
 This is the single, self-contained record of Phase 8 (TRD §7's evaluation harness): the
 headline incremental-revenue number, how it was produced, every secondary metric, the AI
