@@ -93,7 +93,7 @@ jobs:
           pip install \
             pytest pytest-asyncio pytest-cov \
             pydantic pydantic-settings \
-            sqlalchemy asyncpg psycopg2-binary \
+            "sqlalchemy[asyncio]" asyncpg psycopg2-binary \
             alembic fastapi uvicorn httpx \
             redis structlog prometheus-client \
             pyyaml pandas scikit-learn
@@ -153,7 +153,7 @@ jobs:
           pip install \
             pytest pytest-asyncio pytest-cov \
             pydantic pydantic-settings \
-            sqlalchemy asyncpg psycopg2-binary \
+            "sqlalchemy[asyncio]" asyncpg psycopg2-binary \
             alembic fastapi uvicorn httpx aiohttp \
             redis structlog prometheus-client \
             pandas scikit-learn pyyaml \
